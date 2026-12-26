@@ -22,8 +22,12 @@ class ContactExportService(private val context: Context) {
                 )
                 context.contentResolver.openAssetFileDescriptor(vCardUri, "r")?.use { descriptor ->
                     descriptor.createInputStream().use { input ->
-                        vCards.append(input.bufferedReader().readText())
-                        vCards.append('\n')
+                        val vCardStream = input.bufferedReader().readText()
+                        val firstCard = extractFirstVCard(vCardStream)
+                        if (firstCard != null) {
+                            vCards.append(firstCard)
+                            vCards.append('\n')
+                        }
                     }
                 } ?: return null
             }
@@ -31,5 +35,16 @@ class ContactExportService(private val context: Context) {
             return null
         }
         return vCards.toString().takeIf { it.isNotBlank() }
+    }
+
+    private fun extractFirstVCard(vCardStream: String): String? {
+        val start = vCardStream.indexOf("BEGIN:VCARD")
+        val endMarker = "END:VCARD"
+        val end = vCardStream.indexOf(endMarker, start)
+        return if (start >= 0 && end >= 0) {
+            vCardStream.substring(start, end + endMarker.length)
+        } else {
+            null
+        }
     }
 }
