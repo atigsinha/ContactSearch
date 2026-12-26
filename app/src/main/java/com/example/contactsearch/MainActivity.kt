@@ -46,6 +46,7 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this, R.string.backup_folder_cancelled, Toast.LENGTH_SHORT).show()
             } else if (backupManager.initializeBackupFeature(uri)) {
                 Toast.makeText(this, R.string.backup_folder_selected, Toast.LENGTH_SHORT).show()
+                ensureTodayBackupIfReady()
             } else {
                 Toast.makeText(this, R.string.backup_folder_error, Toast.LENGTH_LONG).show()
             }
@@ -58,8 +59,6 @@ class MainActivity : AppCompatActivity() {
 
         if (!backupManager.hasBackupPath()) {
             chooseBackupDirectory.launch(null)
-        } else {
-            backupManager.ensureDailyBackupScheduled()
         }
 
         // Setup RecyclerView and Adapter
@@ -155,6 +154,26 @@ class MainActivity : AppCompatActivity() {
         liveContacts = list
         supportActionBar?.subtitle = null
         applySearch(searchBox.text.toString())
+        ensureTodayBackupIfReady()
+    }
+
+    private fun ensureTodayBackupIfReady() {
+        if (!backupManager.hasBackupPath() ||
+            ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CONTACTS)
+            != PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+
+        lifecycleScope.launch(Dispatchers.IO) {
+            val success = backupManager.ensureTodayBackup()
+            if (!success) {
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(this@MainActivity, R.string.manual_backup_error, Toast.LENGTH_SHORT)
+                        .show()
+                }
+            }
+        }
     }
 
     private fun triggerManualBackup() {

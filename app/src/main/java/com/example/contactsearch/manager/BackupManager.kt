@@ -4,17 +4,11 @@ import android.app.Application
 import android.content.Intent
 import android.net.Uri
 import android.util.Log
-import androidx.work.ExistingPeriodicWorkPolicy
-import androidx.work.PeriodicWorkRequestBuilder
-import androidx.work.WorkManager
 import com.example.contactsearch.Contact
 import com.example.contactsearch.data.ContactDataSource
 import com.example.contactsearch.repository.BackupRepository
 import com.example.contactsearch.service.ContactBackupService
 import com.example.contactsearch.service.ContactExportService
-import com.example.contactsearch.worker.BackupWorker
-import java.util.Calendar
-import java.util.concurrent.TimeUnit
 
 class BackupManager(private val applicationContext: Application) {
 
@@ -22,10 +16,10 @@ class BackupManager(private val applicationContext: Application) {
         private const val TAG = "BackupManager"
         private const val PREFS_NAME = "contact_backup_prefs"
         private const val BACKUP_URI_KEY = "backup_tree_uri"
-        private const val DAILY_WORK_NAME = "daily_contact_backup"
     }
 
     private val preferences = applicationContext.getSharedPreferences(PREFS_NAME, 0)
+    private val backupLock = Any()
 
     fun hasBackupPath(): Boolean = preferences.contains(BACKUP_URI_KEY)
 
@@ -35,7 +29,6 @@ class BackupManager(private val applicationContext: Application) {
         return try {
             applicationContext.contentResolver.takePersistableUriPermission(selectedUri, flags)
             preferences.edit().putString(BACKUP_URI_KEY, selectedUri.toString()).apply()
-            scheduleDailyBackupWorker()
             true
         } catch (e: SecurityException) {
             Log.e(TAG, "Unable to persist backup folder access.", e)
@@ -57,10 +50,14 @@ class BackupManager(private val applicationContext: Application) {
         return backupContacts(contacts)
     }
 
-    fun ensureDailyBackupScheduled() {
-        if (hasBackupPath()) {
-            scheduleDailyBackupWorker()
+    fun ensureTodayBackup(): Boolean = synchronized(backupLock) {
+        val backupUri = preferences.getString(BACKUP_URI_KEY, null)?.let(Uri::parse)
+            ?: return@synchronized false
+        val repository = BackupRepository(applicationContext, backupUri)
+        if (repository.hasBackupForToday()) {
+            return@synchronized true
         }
+        triggerAutomaticBackup()
     }
 
     fun getAvailableBackupDates(): List<String> {
@@ -88,28 +85,5 @@ class BackupManager(private val applicationContext: Application) {
         repository.cleanupOldBackups(daysToKeep = 30)
         Log.i(TAG, "Backup saved to $savedPath")
         return true
-    }
-
-    private fun scheduleDailyBackupWorker() {
-        val now = Calendar.getInstance()
-        val nextOneAm = Calendar.getInstance().apply {
-            set(Calendar.HOUR_OF_DAY, 1)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-            if (before(now)) {
-                add(Calendar.DAY_OF_YEAR, 1)
-            }
-        }
-        val initialDelayMillis = nextOneAm.timeInMillis - now.timeInMillis
-        val request = PeriodicWorkRequestBuilder<BackupWorker>(24, TimeUnit.HOURS)
-            .setInitialDelay(initialDelayMillis, TimeUnit.MILLISECONDS)
-            .build()
-
-        WorkManager.getInstance(applicationContext).enqueueUniquePeriodicWork(
-            DAILY_WORK_NAME,
-            ExistingPeriodicWorkPolicy.UPDATE,
-            request
-        )
     }
 }

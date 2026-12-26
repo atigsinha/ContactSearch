@@ -22,6 +22,17 @@ class BackupRepository(
         return "ContactBackup_${dateFormat.format(Date())}.vcf"
     }
 
+    fun hasBackupForToday(): Boolean {
+        val backupDirectory = DocumentFile.fromTreeUri(context, baseBackupUri)
+            ?: return false
+        return try {
+            backupDirectory.findFile(generateFileName()) != null
+        } catch (e: SecurityException) {
+            Log.e(TAG, "Backup folder permission was revoked.", e)
+            false
+        }
+    }
+
     fun saveBackup(payload: String): String? {
         val backupDirectory = DocumentFile.fromTreeUri(context, baseBackupUri)
             ?: return null
