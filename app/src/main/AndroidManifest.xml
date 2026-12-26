@@ -3,7 +3,8 @@
 
     <uses-permission android:name="android.permission.READ_CONTACTS"/>
     <application
-        android:icon="@mipmap/main_icon"
+        android:icon="@drawable/main_icon"
+        android:roundIcon="@drawable/main_icon"
         android:allowBackup="true"
         android:label="ContactSearch"
         android:theme="@style/Theme.Material3.DayNight.NoActionBar">
