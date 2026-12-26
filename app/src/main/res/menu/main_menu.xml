@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <item
+        android:id="@+id/action_manual_backup"
+        android:title="@string/manual_backup"
+        android:showAsAction="never" />
+    <item
+        android:id="@+id/action_choose_backup_folder"
+        android:title="@string/choose_backup_folder"
+        android:showAsAction="never" />
+    <item
+        android:id="@+id/action_restore_contacts"
+        android:title="@string/restore_contacts"
+        android:showAsAction="never" />
+</menu>

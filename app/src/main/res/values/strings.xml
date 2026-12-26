@@ -1,3 +1,15 @@
 <resources>
     <string name="app_name">ContactSearch</string>
+    <string name="manual_backup">Manual backup</string>
+    <string name="choose_backup_folder">Choose backup folder</string>
+    <string name="restore_contacts">Restore contacts</string>
+    <string name="backup_folder_selected">Backup folder selected</string>
+    <string name="backup_folder_cancelled">Backup folder selection cancelled</string>
+    <string name="backup_folder_error">Unable to use that backup folder</string>
+    <string name="manual_backup_success">Contacts backed up successfully</string>
+    <string name="manual_backup_error">Unable to back up contacts</string>
+    <string name="restore_cancelled">Restore cancelled</string>
+    <string name="restore_success">Contacts restored successfully</string>
+    <string name="restore_error">Unable to restore contacts</string>
+    <string name="restore_permission_error">Contacts write permission is required to restore</string>
 </resources>

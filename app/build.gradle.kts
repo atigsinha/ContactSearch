@@ -46,6 +46,8 @@ dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.7.0")
     implementation("androidx.activity:activity-compose:1.9.0")
+    implementation("androidx.documentfile:documentfile:1.0.0")
+    implementation("androidx.work:work-runtime-ktx:2.9.1")
     implementation("androidx.compose.ui:ui:1.6.5")
     implementation("androidx.compose.ui:ui-graphics:1.6.5")
     implementation("androidx.compose.ui:ui-tooling-preview:1.6.5")

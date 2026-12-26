@@ -1,34 +1,80 @@
 package com.example.contactsearch
 
 import android.Manifest
+import android.content.ActivityNotFoundException
 import android.app.AlertDialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.provider.ContactsContract
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.LayoutInflater
+import android.view.Menu
+import android.view.MenuItem
 import android.widget.ArrayAdapter
 import android.widget.EditText
 import android.widget.ListView
 import android.widget.TextView
+import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.widget.Toolbar
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import com.example.contactsearch.manager.BackupManager
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : AppCompatActivity() {
 
     private lateinit var adapter: ContactAdapter
     private var allContacts: List<Contact> = emptyList()
+    private val backupManager by lazy { BackupManager(application) }
+    private val chooseBackupDirectory =
+        registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+            if (uri == null) {
+                Toast.makeText(this, R.string.backup_folder_cancelled, Toast.LENGTH_SHORT).show()
+            } else if (backupManager.initializeBackupFeature(uri)) {
+                Toast.makeText(this, R.string.backup_folder_selected, Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(this, R.string.backup_folder_error, Toast.LENGTH_LONG).show()
+            }
+        }
+
+    private val restoreBackup =
+        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri == null) {
+                Toast.makeText(this, R.string.restore_cancelled, Toast.LENGTH_SHORT).show()
+                return@registerForActivityResult
+            }
+            val viewIntent = Intent(Intent.ACTION_VIEW)
+                .setDataAndType(uri, "text/vcard")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            try {
+                startActivity(Intent.createChooser(viewIntent, getString(R.string.restore_contacts)))
+            } catch (e: ActivityNotFoundException) {
+                Toast.makeText(this, R.string.restore_error, Toast.LENGTH_LONG).show()
+            }
+        }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
+        setSupportActionBar(findViewById<Toolbar>(R.id.toolbar))
+
+        if (!backupManager.hasBackupPath()) {
+            chooseBackupDirectory.launch(null)
+        } else {
+            backupManager.ensureDailyBackupScheduled()
+        }
 
         // Setup RecyclerView and Adapter
         adapter = ContactAdapter(emptyList()) { contact -> showNumbersDialog(contact) }
@@ -57,7 +103,35 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun onCreateOptionsMenu(menu: Menu): Boolean {
+        menuInflater.inflate(R.menu.main_menu, menu)
+        return true
+    }
+
+    override fun onOptionsItemSelected(item: MenuItem): Boolean {
+        return when (item.itemId) {
+            R.id.action_manual_backup -> {
+                if (backupManager.hasBackupPath()) {
+                    triggerManualBackup()
+                } else {
+                    chooseBackupDirectory.launch(null)
+                }
+                true
+            }
+            R.id.action_choose_backup_folder -> {
+                chooseBackupDirectory.launch(null)
+                true
+            }
+            R.id.action_restore_contacts -> {
+                requestRestore()
+                true
+            }
+            else -> super.onOptionsItemSelected(item)
+        }
+    }
+
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == 1 && grantResults.isNotEmpty() &&
             grantResults[0] == PackageManager.PERMISSION_GRANTED) {
             loadContacts()
@@ -70,7 +144,8 @@ class MainActivity : AppCompatActivity() {
             ContactsContract.Contacts.CONTENT_URI,
             arrayOf(
                 ContactsContract.Contacts._ID,
-                ContactsContract.Contacts.DISPLAY_NAME_PRIMARY
+                ContactsContract.Contacts.DISPLAY_NAME_PRIMARY,
+                ContactsContract.Contacts.LOOKUP_KEY
             ),
             null, null,
             ContactsContract.Contacts.DISPLAY_NAME_PRIMARY + " ASC"
@@ -80,14 +155,33 @@ class MainActivity : AppCompatActivity() {
             while (it.moveToNext()) {
                 val id = it.getString(0)
                 val name = it.getString(1)
+                val lookupKey = it.getString(2)
                 if (!name.isNullOrEmpty()) {
-                    list.add(Contact(id, name))
+                    list.add(Contact(id, name, lookupKey))
                 }
             }
         }
 
         allContacts = list
         adapter.update(allContacts)
+    }
+
+    private fun triggerManualBackup() {
+        lifecycleScope.launch(Dispatchers.IO) {
+            val success = backupManager.triggerManualBackup(allContacts)
+            withContext(Dispatchers.Main) {
+                val message = if (success) {
+                    R.string.manual_backup_success
+                } else {
+                    R.string.manual_backup_error
+                }
+                Toast.makeText(this@MainActivity, message, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private fun requestRestore() {
+        restoreBackup.launch(arrayOf("text/vcard", "text/x-vcard"))
     }
 
     private fun showNumbersDialog(contact: Contact) {
