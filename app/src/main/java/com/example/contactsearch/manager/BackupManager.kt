@@ -10,6 +10,7 @@ import androidx.work.WorkManager
 import com.example.contactsearch.Contact
 import com.example.contactsearch.data.ContactDataSource
 import com.example.contactsearch.repository.BackupRepository
+import com.example.contactsearch.service.ContactBackupService
 import com.example.contactsearch.service.ContactExportService
 import com.example.contactsearch.worker.BackupWorker
 import java.util.Calendar
@@ -60,6 +61,20 @@ class BackupManager(private val applicationContext: Application) {
         if (hasBackupPath()) {
             scheduleDailyBackupWorker()
         }
+    }
+
+    fun getAvailableBackupDates(): List<String> {
+        val backupUri = preferences.getString(BACKUP_URI_KEY, null)?.let(Uri::parse)
+            ?: return emptyList()
+        return BackupRepository(applicationContext, backupUri).getAvailableBackupDates()
+    }
+
+    fun loadBackupContacts(date: String): List<Contact>? {
+        val backupUri = preferences.getString(BACKUP_URI_KEY, null)?.let(Uri::parse)
+            ?: return null
+        val backupText = BackupRepository(applicationContext, backupUri).readBackup(date)
+            ?: return null
+        return ContactBackupService().parse(backupText)
     }
 
     private fun backupContacts(contacts: List<Contact>): Boolean {

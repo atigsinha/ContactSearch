@@ -76,4 +76,39 @@ class BackupRepository(
 
         return deletedPaths
     }
+
+    fun getAvailableBackupDates(): List<String> {
+        val backupDirectory = DocumentFile.fromTreeUri(context, baseBackupUri)
+            ?: return emptyList()
+        return backupDirectory.listFiles()
+            .mapNotNull { file ->
+                Regex("^ContactBackup_(\\d{8})\\.vcf$")
+                    .matchEntire(file.name ?: "")
+                    ?.groupValues
+                    ?.get(1)
+            }
+            .distinct()
+            .sortedDescending()
+    }
+
+    fun readBackup(date: String): String? {
+        if (!date.matches(Regex("\\d{8}"))) {
+            return null
+        }
+        val backupDirectory = DocumentFile.fromTreeUri(context, baseBackupUri)
+            ?: return null
+        val backupFile = backupDirectory.findFile("ContactBackup_$date.vcf")
+            ?: return null
+        return try {
+            context.contentResolver.openInputStream(backupFile.uri)?.bufferedReader()?.use {
+                it.readText()
+            }
+        } catch (e: IOException) {
+            Log.e(TAG, "Error reading backup file.", e)
+            null
+        } catch (e: SecurityException) {
+            Log.e(TAG, "Backup folder permission was revoked.", e)
+            null
+        }
+    }
 }

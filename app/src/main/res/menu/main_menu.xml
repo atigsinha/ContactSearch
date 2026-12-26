@@ -9,7 +9,11 @@
         android:title="@string/choose_backup_folder"
         android:showAsAction="never" />
     <item
-        android:id="@+id/action_restore_contacts"
-        android:title="@string/restore_contacts"
+        android:id="@+id/action_search_backup"
+        android:title="@string/search_backup"
+        android:showAsAction="never" />
+    <item
+        android:id="@+id/action_show_current_contacts"
+        android:title="@string/show_current_contacts"
         android:showAsAction="never" />
 </menu>

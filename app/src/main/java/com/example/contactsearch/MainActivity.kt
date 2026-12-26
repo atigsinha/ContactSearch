@@ -1,12 +1,10 @@
 package com.example.contactsearch
 
 import android.Manifest
-import android.content.ActivityNotFoundException
 import android.app.AlertDialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.provider.ContactsContract
@@ -32,11 +30,15 @@ import com.example.contactsearch.manager.BackupManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Locale
 
 class MainActivity : AppCompatActivity() {
 
     private lateinit var adapter: ContactAdapter
+    private lateinit var searchBox: EditText
     private var allContacts: List<Contact> = emptyList()
+    private var liveContacts: List<Contact> = emptyList()
     private val backupManager by lazy { BackupManager(application) }
     private val chooseBackupDirectory =
         registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -46,22 +48,6 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this, R.string.backup_folder_selected, Toast.LENGTH_SHORT).show()
             } else {
                 Toast.makeText(this, R.string.backup_folder_error, Toast.LENGTH_LONG).show()
-            }
-        }
-
-    private val restoreBackup =
-        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-            if (uri == null) {
-                Toast.makeText(this, R.string.restore_cancelled, Toast.LENGTH_SHORT).show()
-                return@registerForActivityResult
-            }
-            val viewIntent = Intent(Intent.ACTION_VIEW)
-                .setDataAndType(uri, "text/vcard")
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            try {
-                startActivity(Intent.createChooser(viewIntent, getString(R.string.restore_contacts)))
-            } catch (e: ActivityNotFoundException) {
-                Toast.makeText(this, R.string.restore_error, Toast.LENGTH_LONG).show()
             }
         }
 
@@ -83,13 +69,12 @@ class MainActivity : AppCompatActivity() {
         recyclerView.adapter = adapter
 
         // Setup Search Box with TextWatcher
-        val searchBox = findViewById<EditText>(R.id.searchBox)
+        searchBox = findViewById(R.id.searchBox)
         searchBox.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
                 val query = s.toString()
-                val filtered = allContacts.filter { it.name.contains(query, ignoreCase = true) }
-                adapter.update(filtered)
+                applySearch(query)
             }
             override fun afterTextChanged(s: Editable?) {}
         })
@@ -122,8 +107,12 @@ class MainActivity : AppCompatActivity() {
                 chooseBackupDirectory.launch(null)
                 true
             }
-            R.id.action_restore_contacts -> {
-                requestRestore()
+            R.id.action_search_backup -> {
+                showBackupDatePicker()
+                true
+            }
+            R.id.action_show_current_contacts -> {
+                showCurrentContacts()
                 true
             }
             else -> super.onOptionsItemSelected(item)
@@ -163,12 +152,14 @@ class MainActivity : AppCompatActivity() {
         }
 
         allContacts = list
-        adapter.update(allContacts)
+        liveContacts = list
+        supportActionBar?.subtitle = null
+        applySearch(searchBox.text.toString())
     }
 
     private fun triggerManualBackup() {
         lifecycleScope.launch(Dispatchers.IO) {
-            val success = backupManager.triggerManualBackup(allContacts)
+            val success = backupManager.triggerManualBackup(liveContacts)
             withContext(Dispatchers.Main) {
                 val message = if (success) {
                     R.string.manual_backup_success
@@ -180,26 +171,89 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun requestRestore() {
-        restoreBackup.launch(arrayOf("text/vcard", "text/x-vcard"))
+    private fun showBackupDatePicker() {
+        if (!backupManager.hasBackupPath()) {
+            chooseBackupDirectory.launch(null)
+            return
+        }
+
+        lifecycleScope.launch(Dispatchers.IO) {
+            val dates = backupManager.getAvailableBackupDates()
+            withContext(Dispatchers.Main) {
+                if (dates.isEmpty()) {
+                    Toast.makeText(this@MainActivity, R.string.no_backups_found, Toast.LENGTH_LONG).show()
+                    return@withContext
+                }
+
+                val displayDates = dates.map(::formatBackupDate)
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle(R.string.select_backup_date)
+                    .setItems(displayDates.toTypedArray()) { _, index ->
+                        loadBackupContacts(dates[index])
+                    }
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .show()
+            }
+        }
+    }
+
+    private fun loadBackupContacts(date: String) {
+        lifecycleScope.launch(Dispatchers.IO) {
+            val contacts = backupManager.loadBackupContacts(date)
+            withContext(Dispatchers.Main) {
+                if (contacts == null) {
+                    Toast.makeText(this@MainActivity, R.string.backup_search_error, Toast.LENGTH_LONG).show()
+                    return@withContext
+                }
+
+                allContacts = contacts
+                supportActionBar?.subtitle = getString(R.string.backup_search_subtitle, formatBackupDate(date))
+                applySearch(searchBox.text.toString())
+            }
+        }
+    }
+
+    private fun showCurrentContacts() {
+        allContacts = liveContacts
+        supportActionBar?.subtitle = null
+        applySearch(searchBox.text.toString())
+    }
+
+    private fun applySearch(query: String) {
+        val filtered = allContacts.filter { it.name.contains(query, ignoreCase = true) }
+        adapter.update(filtered)
+    }
+
+    private fun formatBackupDate(date: String): String {
+        val sourceFormat = SimpleDateFormat("yyyyMMdd", Locale.US).apply {
+            isLenient = false
+        }
+        val displayFormat = SimpleDateFormat("dd MMM yyyy", Locale.getDefault())
+        return try {
+            displayFormat.format(sourceFormat.parse(date)!!)
+        } catch (e: java.text.ParseException) {
+            date
+        }
     }
 
     private fun showNumbersDialog(contact: Contact) {
-        val numbers = mutableListOf<String>()
+        val numbers = contact.phoneNumbers?.toMutableList() ?: mutableListOf()
 
-        val cursor = contentResolver.query(
-            ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
-            arrayOf(ContactsContract.CommonDataKinds.Phone.NUMBER),
-            "${ContactsContract.CommonDataKinds.Phone.CONTACT_ID} = ?",
-            arrayOf(contact.id),
-            null
-        )
+        if (contact.phoneNumbers == null) {
+            val cursor = contentResolver.query(
+                ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                arrayOf(ContactsContract.CommonDataKinds.Phone.NUMBER),
+                "${ContactsContract.CommonDataKinds.Phone.CONTACT_ID} = ?",
+                arrayOf(contact.id),
+                null
+            )
 
-        cursor?.use {
-            while (it.moveToNext()) {
-                val number = it.getString(0)
-                if (!number.isNullOrEmpty()) {
-                    numbers.add(number)
+            cursor?.use {
+                while (it.moveToNext()) {
+                    val number = it.getString(0)
+                    if (!number.isNullOrEmpty()) {
+                        numbers.add(number)
+                    }
                 }
             }
         }

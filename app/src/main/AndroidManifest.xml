@@ -2,8 +2,6 @@
     package="com.example.contactsearch">
 
     <uses-permission android:name="android.permission.READ_CONTACTS"/>
-    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
-
     <application
         android:icon="@mipmap/main_icon"
         android:allowBackup="true"
